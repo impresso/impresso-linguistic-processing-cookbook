@@ -58,8 +58,13 @@ For an existing checkout, run `git submodule update --init --recursive` and
 `git lfs pull` after pulling the parent revision, then `uv sync --locked`.
 Make detects `.venv`. Activate it for plain `python` and AWS CLI commands.
 
-The default sync includes four spaCy model wheels, notebooks, pytest and
-the AWS CLI. Use `uv sync --locked --no-dev` for the processing dependencies
+The default sync includes four spaCy model wheels, pytest and the AWS CLI.
+It also installs Jupyter Notebook on Python 3.11.5 or later in the 3.11 series.
+On Python 3.11.0–3.11.4, uv skips Notebook because its patched Soup Sieve
+dependency needs 3.11.5 or later. To upgrade an older environment, run
+`uv sync --locked --python 3.11.18` or select a newer 3.11 patch release.
+
+Use `uv sync --locked --no-dev` for the processing dependencies
 alone. The shared setup check may print a Pipenv availability notice.
 You can ignore it here. The Luxembourgish model loads from `models/lb_model/model-best`.
 `make check-spacy-pipelines` uses spaCy's online compatibility check.

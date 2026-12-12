@@ -23,10 +23,13 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["awscli", "ipykernel", "notebook", "pytest"]
+# Patched Soup Sieve releases required by the notebook stack need Python 3.11.5.
+dev = ["awscli", "ipykernel", "notebook; python_full_version >= '3.11.5'", "pytest"]
 
 [tool.uv]
 package = false
+# Notebook pulls in Soup Sieve via nbconvert and Beautiful Soup.
+constraint-dependencies = ["soupsieve>=4.0.0"]
 
 [tool.uv.sources]
 impresso-cookbook = { path = "cookbook/lib", editable = true }
