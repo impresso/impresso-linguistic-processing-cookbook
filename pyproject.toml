@@ -1,3 +1,40 @@
+[project]
+name = "impresso-linguistic-processing-cookbook"
+version = "0.0.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "boto3==1.43.117",
+    "botocore==1.43.117",
+    # spaCy 3.6 uses Typer 0.9, which needs the older Click CLI API.
+    "click<8.2",
+    "impresso-cookbook==3.0.0",
+    "jq",
+    "jsonschema",
+    "numpy==1.26.*",
+    "python-dotenv>=1.2.2",
+    "smart-open[s3]==6.4",
+    "spacy==3.6.1",
+    "spacy-lookups-data",
+    "urllib3>=2.7.0",
+    "de-core-news-md==3.6.0",
+    "fr-core-news-md==3.6.0",
+    "en-core-web-md==3.6.0",
+    "es-core-news-md==3.6.0",
+]
+
+[dependency-groups]
+dev = ["awscli", "ipykernel", "notebook", "pytest"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+impresso-cookbook = { path = "cookbook/lib", editable = true }
+de-core-news-md = { url = "https://github.com/explosion/spacy-models/releases/download/de_core_news_md-3.6.0/de_core_news_md-3.6.0-py3-none-any.whl" }
+fr-core-news-md = { url = "https://github.com/explosion/spacy-models/releases/download/fr_core_news_md-3.6.0/fr_core_news_md-3.6.0-py3-none-any.whl" }
+en-core-web-md = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.6.0/en_core_web_md-3.6.0-py3-none-any.whl" }
+es-core-news-md = { url = "https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.6.0/es_core_news_md-3.6.0-py3-none-any.whl" }
+
 [tool.black]
 line-length = 88
 target-version = ['py311']  # Adjust this to your Python version

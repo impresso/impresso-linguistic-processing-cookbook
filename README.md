@@ -34,17 +34,32 @@ On macOS, use GNU Make via `remake` or `gmake` when running Make targets. The
 examples in this README are still written with the command name `make`, which is
 the command name used in the Makefiles and documentation.
 
-This repository uses `pipenv`.
+Install [uv](https://docs.astral.sh/uv/) (on macOS, `brew install uv`).
+To create a new checkout, run the following. The recursive clone supplies the
+editable Python package in `cookbook/lib` at the same revision as the Make rules.
 
 ```sh
-git clone --recursive https://github.com/impresso/impresso-linguistic-processing.git
-cd impresso-linguistic-processing
-python3.11 -mpip install pipenv
-python3.11 -mpipenv install
-python3.11 -mpipenv shell
+git clone --recursive https://github.com/impresso/impresso-linguistic-processing-cookbook.git
+cd impresso-linguistic-processing-cookbook
+uv sync --locked
+source .venv/bin/activate
 ```
 
-For s3-based file processing, the following environment variables need to be set:
+For an existing checkout, run `git submodule update --init --recursive` after
+pulling the parent revision, then `uv sync --locked`. Activate the environment
+as above for the plain `python` and AWS CLI examples. Make detects `.venv`.
+The lock includes the spaCy model wheels. The Luxembourgish model lives in
+`models/lb_model/model-best`. Use `uv sync --locked --no-dev` to omit notebooks,
+pytest and the AWS CLI if those tools are provided separately or unnecessary.
+
+Edit `pyproject.toml` for dependency changes, then run `make update-requirements`
+and `uv sync --locked`. Commit `uv.lock` and the generated `requirements.txt`
+together. The shared setup help also mentions Pipenv for other projects.
+This project uses uv throughout. For spaCy use `make check-spacy-pipelines`.
+The shared `check-python-installation` target refers to a topic inference
+script that is absent from this repository.
+
+For S3-based file processing, the following environment variables need to be set:
 
 ```sh
 SE_ACCESS_KEY=
@@ -85,7 +100,7 @@ The build process is controlled by the `Makefile`. Main targets include:
 
 ```sh
 make help                    # show available targets
-make setup                   # initialize development environment
+make setup                   # check tools, configuration and installed models
 make newspaper               # process the configured newspaper
 make all                     # resync input/output, then process one newspaper
 make collection              # process all newspapers
@@ -150,8 +165,8 @@ s3://<component-bucket>/lemma-freq/<run-id>/en/BL/AATA.upos-PROPN_NOUN.minlength
 The build does not track individual S3 newspaper-year files as Make
 prerequisites. If a single year file is regenerated or replaced on S3, the
 smallest supported recomputation unit is the whole newspaper for that language.
-Delete the corresponding newspaper-level lemma frequency output and its `.wip`
-marker, then rerun the language target.
+Drain workers and reconcile any outstanding lock before deleting the affected
+newspaper-level output. Rerun the language target and refresh the merged file.
 
 The language-level aggregation targets, such as `aggregate-lemma-frequencies-en`,
 merge the newspaper-level outputs into a matching `ALL` file, for example
@@ -212,9 +227,10 @@ or full texts that needed more than one chunk, and `CHUNKS-PROCESSED` is the
 total number of chunks from those texts. Like the other counters, they appear
 only when non-zero.
 
-Chunked and unchunked output have the same tokens, offsets, and sentence
-boundaries in practice. Tags and lemmas can differ slightly near a cut, because
-the models see less context there, and an entity spanning a cut is split.
+A cut can change sentence boundaries, tags and lemmas because spaCy sees
+less context. An entity spanning a cut is split. A hard cut inside a word
+can also change tokenization. The reconstruction check verifies text and
+offsets independently of sentence boundaries.
 
 Set the variables on the command line or in a run config, for example:
 
@@ -224,8 +240,9 @@ make lingproc-target NEWSPAPER=FedGaz/FedGazDe LINGPROC_MAX_DOC_LENGTH=1000000
 
 Changing these values does not reprocess existing outputs: Make treats year
 files that already exist on S3 as done. To apply new thresholds to existing
-data, remove the affected outputs and their WIP markers, reprocess them, and
-then recompute the affected newspaper/language lemma frequency outputs.
+data, drain workers, reconcile outstanding locks and remove affected outputs.
+Refresh the stamps, reprocess the years and recompute the affected
+newspaper/language lemma frequency outputs.
 
 ## Output format
 
@@ -234,7 +251,8 @@ as `.jsonl.bz2`. Each output document contains:
 
 - `ci_id`: content item identifier.
 - `ts`: processing timestamp.
-- `tsents`: spaCy-processed title sentences.
+- `tsents`: spaCy-processed title sentences. Placeholder titles such as
+  `UNTITLED` have `title_status.unknown=true` and an empty `tsents` list.
 - `sents`: spaCy-processed full-text sentences.
 - `model_id`: spaCy version, model, and active pipeline components.
 - `lid_path`: language-identification source, or `default`.
@@ -250,10 +268,14 @@ lemma when it differs from `t`, and `e` is entity IOB/type when present.
 
 ## Validation and tests
 
-Low-risk local checks are:
+After the default uv installation, run these local checks. The recipe tests
+simulate S3 replies and need no credentials.
 
 ```sh
-python3 -m py_compile lib/spacy_linguistic_processing.py lib/s3_lemmafreq.py lib/check_lingproc_reconstruction.py
+uv lock --check
+uv pip check
+.venv/bin/python -m pytest -q test
+.venv/bin/python -m py_compile lib/spacy_linguistic_processing.py lib/s3_lemmafreq.py lib/check_lingproc_reconstruction.py
 cargo test --manifest-path lemmafreq/Cargo.toml
 make help
 ```
@@ -307,7 +329,7 @@ The `lib/spacy_linguistic_processing.py` script supports several command-line op
 - `--min-doc-length`: Minimum document length (title plus full text, in characters) to process (default: 50).
 - `--max-doc-length`: Maximum document length (title plus full text, in characters) to process (default: 500000).
 - `--chunk-size`: Process texts longer than this many characters in chunks; `0` disables chunking (default: 50000).
-- `--validate`: Validate the final language identification JSON against the schema.
+- `--validate`: Validate the linguistic annotation JSON against the schema.
 - `--text-property`: Specify the JSON property that contains the full text (default: `ft`).
 - `--git-version`: Set the git version to include in the output. If not set, the `GIT_VERSION` environment variable is used.
 - `--quit-if-s3-output-exists`: Quit if the output file already exists in the specified S3 bucket.
@@ -316,16 +338,42 @@ The `lib/spacy_linguistic_processing.py` script supports several command-line op
 
 ## Build System Structure
 
-The build system is organized into several make include files:
-
-- `config.local.mk`: Local configuration overrides (not in the repository)
+The root `Makefile` reads `config.local.mk` or the file selected with `CFG`.
+Shared rules in `cookbook/processing_lingproc.mk` run spaCy, while
+`cookbook-repo-addons/lemmafreq.mk` adds the [lemma frequency targets](README-LEMMAFREQ.md).
+Use `make help-processing` and `make help-aggregation` for details.
 
 # Uploading to impresso S3 bucket
 
 Ensure that the environment variables `SE_ACCESS_KEY` and `SE_SECRET_KEY` for access to the
 S3 impresso infrastructure are set, e.g., by setting them in a local `.env` file.
 
-The build process uploads the processed data to the impresso S3 bucket.
+## Upgrading workers to cookbook v3.0.0
+
+1. Drain old workers and stop any separate WIP cleanup jobs. Update the
+   submodule and run `uv sync --locked` on every host. Keep
+   `LINGPROC_WIP_ENABLED=1` for overlapping workers.
+2. Set `S3_TEST_PREFIX` to a disposable, writable S3 prefix. From the repo root
+   run the following probe, which creates and removes a temporary object.
+
+   ```sh
+   .venv/bin/python -m impresso_cookbook.manage_s3_wip probe --s3-prefix "${S3_TEST_PREFIX:?set a writable test prefix}"
+   ```
+
+3. Stop if conditional writes fail. Otherwise check one newspaper year before
+   starting collection workers. Avoid simultaneous unlocked uploads to the same
+   paths, including direct script uploads.
+
+The recipe renews its processing lock and checks ownership before publication
+and release. Investigate stranded publishing, releasing and legacy markers
+before taking action. See the [v3 recovery procedure](cookbook/README.md#rolling-out-ownership-checks).
+On transfer failure check `$(BUILD_DIR)/recovery` for saved files. If only the
+log failed, retry just the log.
+
+Stamp sync now checks retained local files against S3. A legacy empty
+`.log.gz` created with smart-open 6.4 may be treated as a payload and cause
+a conflict. Inspect the local and remote files before moving anything.
+A fresh `BUILD_DIR` allows a separate sync without disturbing the original.
 
 # Processing Workflow Overview
 
@@ -351,7 +399,8 @@ Processing scripts operate independently, handling data in a randomized order. I
 
 ### Uploading Results to S3
 
-Processed files are validated locally and uploaded to S3 with integrity checks (e.g., JSON schema validation and md5sum). Results are never overwritten, ensuring consistency even with concurrent processing.
+By default, workers skip existing results. The uploader verifies transfers.
+Explicit overwrite settings still require ownership when locking is enabled.
 
 ### Handling Large Datasets on Small Machines
 
@@ -360,7 +409,7 @@ By leveraging S3 and stamp files, machines with limited storage (e.g., 100GB) ca
 ### Parallelization
 
 - **Local Parallelization**: Each machine uses Make's parallel build feature to maximize CPU utilization.
-- **Distributed Parallelization**: Machines process separate subsets of data independently (e.g., by newspaper or date range) and write results to S3 without coordination.
+- **Distributed Parallelization**: Machines process separate subsets of data independently (e.g., by newspaper or date range) and coordinate overlapping work through S3 locks.
 
 ### Multi-Machine Build Isolation
 
@@ -379,9 +428,16 @@ The impresso pipeline ensures scalable, distributed processing by:
 
 This architecture supports efficient, isolated builds, enabling multiple machines to process large datasets seamlessly and reliably.
 
-# Release notes:
+# Release notes
 
-- pending: v2.0.1 (tag: v2026.05.04)
+- [v2026.12.12](RELEASE_NOTES_v2026.12.12.md)
+  - Install with `uv sync --locked`. Drain old workers before switching to
+    cookbook v3.0.0 and its renewable S3 locks.
+  - Process long texts in chunks and check reconstruction against rebuilt data.
+    The existing run prefixes remain available. Record the selected thresholds
+    and chunk size when comparing runs.
+  - Read weighted character counts from `char_freqs` in merged lemma results.
+- [v2.0.1](RELEASE_NOTES_v2.0.1.md) (tag `v2026.05.04`)
   - feat: add Rust-backed lemma frequency computation from linguistic-processing
     JSONL outputs.
   - feat: add newspaper/language lemma frequency targets and language-level

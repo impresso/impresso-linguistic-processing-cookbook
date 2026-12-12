@@ -112,13 +112,9 @@ The system processes linguistic processing JSONL files with the following struct
   "pos_tags": ["PROPN", "NOUN"],
   "min_length": 2,
   "run_id": "lingproc-spacy_v3.6.0-multilingual_v1-0-3",
-  "source_count": 347,
-  "freqs": {
-    "deutschland": 145832,
-    "regierung": 98234,
-    "zürich": 45621,
-    "bundesrat": 23456
-  }
+  "source_count": 2,
+  "freqs": {"haus": 2, "see": 3},
+  "char_freqs": {"a": 2, "e": 6, "h": 2, "s": 5, "u": 2}
 }
 ```
 
@@ -131,6 +127,11 @@ The system processes linguistic processing JSONL files with the following struct
 - `run_id`: Linguistic processing pipeline version/run identifier
 - `source_count`: Number of newspaper files merged (corpus-level only)
 - `freqs`: Lemma → frequency mapping (all lemmas lowercase)
+- `char_freqs` counts characters in merged lemmas, weighted by frequency.
+  In the example, `see` contributes six occurrences of `e`. Both lemmas
+  contribute to the five occurrences of `s`. This field appears only in
+  wrapped corpus merges. Older files can lack it. With `--raw-output`,
+  the merge writes just the lemma-to-count mapping.
 
 ## Configuration Parameters
 
@@ -146,7 +147,7 @@ LEMMAFREQ_MIN_LENGTH ?= 2
 # Logging level
 LEMMAFREQ_LOGGING_LEVEL ?= INFO
 
-# WIP marker expiration (hours)
+# Processing lock timeout since the last renewal (hours)
 LEMMAFREQ_WIP_MAX_AGE ?= 2
 ```
 
@@ -176,6 +177,12 @@ s3://impresso-lingproc-components/lemma-freq/lingproc-spacy_v3.6.0-multilingual_
 ## Build Targets
 
 ### Compute Newspaper-Level Frequencies
+
+Follow the [uv setup instructions](README.md#prerequisites) and run
+`make setup-lemmafreq`. The shared aggregator reads `build.d/newspapers.txt`
+when Make starts. List provider-qualified IDs such as `BL/AATA` there before
+invoking their targets. Check the selection with `make list-newspapers`.
+An empty list leaves the language-wide compute targets with no work.
 
 ```bash
 # Single newspaper, single language
@@ -403,9 +410,12 @@ brew install rust
 
 **WIP Lock Conflicts**:
 
-- WIP markers prevent concurrent processing of the same file
-- Automatically expire after `LEMMAFREQ_WIP_MAX_AGE` hours (default: 2)
-- Manually remove: `aws s3 rm s3://.../NEWSPAPER.wip`
+One renewable lock covers a newspaper/language output and its log. Workers
+skip an existing result or a busy lock. Only an unrenewed processing lock is
+eligible for takeover after `LEMMAFREQ_WIP_MAX_AGE` hours (default 2).
+Never delete a marker based on age. Follow the [cookbook recovery procedure](cookbook/README.md#rolling-out-ownership-checks).
+Run only one corpus merge per language and selection after all workers finish.
+The merge target does not acquire a newspaper lock.
 
 **Empty Frequency Output**:
 
@@ -440,7 +450,8 @@ brew install rust
 
 - **Local-to-S3 Sync**: Uploads outputs with metadata
   - Module: `impresso_cookbook.local_to_s3`
-  - Handles WIP markers and timestamp preservation
+  - Preserves timestamps and checks publication ownership.
+  - `impresso_cookbook.manage_s3_wip` acquires, renews and releases locks.
 
 ## References
 

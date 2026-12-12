@@ -10,10 +10,10 @@ is a tagged repository snapshot that captures changes to:
 - Make orchestration in `Makefile`, `cookbook/*.mk`, and
   `cookbook-repo-addons/*.mk`,
 - lemma-frequency tooling in `lib/s3_lemmafreq.py` and `lemmafreq/`,
-- dependency definitions in `Pipfile`, `Pipfile.lock`, and `requirements.txt`,
+- dependency definitions in `pyproject.toml`, `uv.lock`, and `requirements.txt`,
 - bundled model assets under `models/`,
 - run configuration files in `configs/`,
-- operational documentation such as `README.md`, `AGENT.md`, and this file.
+- operational documentation such as `README.md`, `AGENTS.md`, and this file.
 
 The release must make clear whether it changes the repository code, the
 linguistic processing output contract, the default `RUN_ID_LINGPROC`, or any
@@ -110,16 +110,13 @@ Historical run versions include:
 - `v1-0-2`, `v1-0-3` — first-generation multilingual runs
 - `v2-0-0` — current default
 
-### Current pending release
+### Repository snapshots and existing data
 
-The current pending semantic release is **v2.0.1** (git tag: `v2026.05.04`,
-release notes file: `RELEASE_NOTES_v2.0.1.md`).
-
-> **Note:** Due to recompute restrictions, some newspapers processed under this
-> release may still carry run ID `v1-0-3` on S3. Release notes for v2.0.1 must
-> document which newspapers were reprocessed and which retain the historical
-> `v1-0-3` run ID, so that downstream consumers can correctly identify the
-> processing provenance of individual collections.
+The [December 2026 snapshot](RELEASE_NOTES_v2026.12.12.md) preserves the
+shared default `v2-0-0` and the production config's `v1-0-3` path. Record
+the effective run ID, document thresholds and chunk size for each new run.
+Distinguish previously generated collections from any explicitly reprocessed
+years. A repository tag alone cannot identify the settings of existing S3 data.
 
 ### Git tags — date-based scheme
 
@@ -169,10 +166,10 @@ Focus especially on these areas:
 
 - `Makefile`
 - `README.md`
-- `AGENT.md`
+- `AGENTS.md`
 - `RELEASE_PROCESS.md`
-- `Pipfile`
-- `Pipfile.lock`
+- `pyproject.toml`
+- `uv.lock`
 - `requirements.txt`
 - `config.local.sample.mk`
 - `configs/`
@@ -190,7 +187,7 @@ git log <previous-tag>..HEAD --oneline -- lemmafreq/
 git log <previous-tag>..HEAD --oneline -- cookbook-repo-addons/
 git log <previous-tag>..HEAD --oneline -- cookbook/
 git diff <previous-tag>..HEAD -- cookbook/paths_lingproc.mk configs/
-git diff <previous-tag>..HEAD -- Pipfile Pipfile.lock requirements.txt
+git diff <previous-tag>..HEAD -- pyproject.toml uv.lock requirements.txt
 ```
 
 ### 2. Review Linguistic Processing Changes
@@ -248,8 +245,8 @@ release notes.
 
 Check:
 
-- `Pipfile`
-- `Pipfile.lock`
+- `pyproject.toml`
+- `uv.lock`
 - `requirements.txt`
 - `cookbook/lib/pyproject.toml`
 - `lemmafreq/Cargo.toml`
@@ -273,11 +270,11 @@ Common files to review:
 
 - `README.md`
 - `README-LEMMAFREQ.md`
-- `AGENT.md`
+- `AGENTS.md`
 - `config.local.sample.mk`
 - `env.sample`
 - `cookbook/README.md` if shared cookbook behavior changed
-- `cookbook/AGENT.md` if shared cookbook agent guidance changed
+- `cookbook/AGENTS.md` if shared cookbook agent guidance changed
 
 This repository currently keeps historical release notes in `README.md` rather
 than a root-level `CHANGELOG.md`. For a release, either update the README
@@ -301,8 +298,12 @@ written as `make` in documentation.
 If dependency setup changed, also check the project environment:
 
 ```bash
-pipenv run python --version
-pipenv run python -m py_compile lib/spacy_linguistic_processing.py lib/s3_lemmafreq.py
+uv lock --check
+uv sync --locked
+uv pip check
+uv run --locked python -m pytest -q test
+uv run --locked python --version
+uv run --locked python -m py_compile lib/spacy_linguistic_processing.py lib/s3_lemmafreq.py
 ```
 
 If spaCy setup or model requirements changed:
@@ -464,7 +465,7 @@ git diff <previous-tag>..HEAD --stat
 git diff <previous-tag>..HEAD --name-status
 git diff <previous-tag>..HEAD -- lib/ lemmafreq/ cookbook-repo-addons/
 git diff <previous-tag>..HEAD -- Makefile README.md README-LEMMAFREQ.md AGENT.md
-git diff <previous-tag>..HEAD -- Pipfile Pipfile.lock requirements.txt
+git diff <previous-tag>..HEAD -- pyproject.toml uv.lock requirements.txt
 ```
 
 ## Publishing a Release
@@ -482,8 +483,8 @@ Adjust the staged file list to match the actual release contents. Depending on
 the release, you may also include:
 
 - `Makefile`
-- `Pipfile`
-- `Pipfile.lock`
+- `pyproject.toml`
+- `uv.lock`
 - `requirements.txt`
 - `config.local.sample.mk`
 - `configs/*`
@@ -598,11 +599,10 @@ After publishing:
 Ensure the documented setup flow still makes sense for the new release:
 
 ```bash
-git clone --recursive https://github.com/impresso/impresso-linguistic-processing.git
-cd impresso-linguistic-processing
-python3.11 -mpip install pipenv
-python3.11 -mpipenv install
-python3.11 -mpipenv shell
+git clone --recursive https://github.com/impresso/impresso-linguistic-processing-cookbook.git
+cd impresso-linguistic-processing-cookbook
+uv sync --locked
+source .venv/bin/activate
 make help
 ```
 
@@ -668,7 +668,7 @@ Typical cases:
 - wrong S3 bucket or prefix,
 - broken Make target,
 - broken spaCy model dependency,
-- incorrect `Pipfile.lock` or `Cargo.lock`,
+- incorrect `uv.lock` or `Cargo.lock`,
 - incorrect lemma-frequency output naming or merge behavior,
 - missing documentation for required reruns or output migration.
 
@@ -691,10 +691,10 @@ corrected.
 - [ ] Reviewed linguistic processing changes and output compatibility
 - [ ] Reviewed Make/S3 orchestration, WIP, and stamp behavior
 - [ ] Reviewed lemma-frequency changes
-- [ ] Reviewed `Pipfile`, `Pipfile.lock`, `requirements.txt`, and Rust dependencies
+- [ ] Reviewed `pyproject.toml`, `uv.lock`, `requirements.txt`, and Rust dependencies
 - [ ] Reviewed bundled model assets and spaCy model versions
 - [ ] Updated `README.md` release notes or root changelog
-- [ ] Updated `README-LEMMAFREQ.md`, `AGENT.md`, or config samples if needed
+- [ ] Updated `README-LEMMAFREQ.md`, `AGENTS.md`, or config samples if needed
 - [ ] Decided whether `RUN_VERSION_LINGPROC` must change
 - [ ] Verified Python syntax
 - [ ] Verified Rust tests for lemma-frequency changes
