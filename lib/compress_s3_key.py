@@ -4,7 +4,7 @@ import click
 import tempfile
 import logging
 import sys
-import s3_to_local_stamps
+from impresso_cookbook import s3_to_local_stamps
 
 log = logging.getLogger(__name__)
 logging.basicConfig(

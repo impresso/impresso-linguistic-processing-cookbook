@@ -4,7 +4,7 @@ import json
 import argparse
 from collections import defaultdict, Counter
 from urllib.parse import urlparse
-from s3_to_local_stamps import get_s3_client
+from impresso_cookbook import get_s3_client
 import logging
 
 

@@ -27,8 +27,9 @@ root file for project-level guidance.
 ## Tooling And Environment
 
 - Python 3.11 is expected.
-- The project normally uses `pipenv`, but local `venv/` or `.venv/`
-  environments are also normal for local work.
+- Use `uv sync --locked` after initializing the pinned cookbook submodule.
+  Edit `pyproject.toml` and run `make update-requirements` to refresh `uv.lock`
+  and the compatibility export `requirements.txt`.
 - Prefer the project virtual environment for local Python commands. Use
   `.venv/bin/python` directly when it exists, and pass
   `PYTHON=.venv/bin/python` to Make targets that invoke Python.
@@ -42,9 +43,10 @@ root file for project-level guidance.
 - Inputs and outputs live on S3.
 - Local files under `build.d/` are mostly stamps, logs, or transient outputs.
 - Make targets use local stamp files to decide what should run.
-- `python3 -m impresso_cookbook.local_to_s3` is the normal upload and WIP-marker
-  helper. Do not replace it with raw `aws s3 cp` in recipes unless explicitly
-  changing pipeline semantics.
+- `python3 -m impresso_cookbook.local_to_s3` handles uploads. Use
+  `impresso_cookbook.manage_s3_wip` for acquisition and release, exporting
+  `IMPRESSO_WIP_ID` through publication. Keep the cookbook uploader in
+  recipes unless explicitly changing pipeline semantics.
 - `.wip` objects are used to prevent concurrent workers from producing the same
   S3 target.
 
@@ -64,7 +66,8 @@ Important root includes include:
 
 - `cookbook/help.mk` for topic help.
 - `cookbook/make_settings.mk` for strict Make/Shell behavior.
-- `cookbook/setup.mk` for generic setup and `update-pip-requirements-file`.
+- `cookbook/setup.mk` for generic setup.
+- `cookbook/setup_python.mk` for `setup-pip-requirements` and uv helpers.
 - `cookbook/setup_lingproc.mk` for spaCy pipeline checks.
 - `cookbook/paths_rebuilt.mk`, `cookbook/paths_langident.mk`, and
   `cookbook/paths_lingproc.mk` for path/run-ID variables.
@@ -105,7 +108,8 @@ not system `/usr/bin/make`.
   variables, double-colon target extension, and help text for public targets.
 - Lemma frequency recomputation is newspaper/language level. If one year-level
   lingproc input changes, the corresponding newspaper/language lemmafreq output
-  and WIP marker must be removed before recomputing.
+  must be removed before recomputing. Drain workers and reconcile any
+  outstanding marker first. Never delete a lock based on age alone.
 
 ## Practical Validation
 
@@ -113,6 +117,7 @@ Use the smallest checks that match the change:
 
 ```sh
 .venv/bin/python -m py_compile lib/spacy_linguistic_processing.py lib/s3_lemmafreq.py
+.venv/bin/python -m pytest -q test
 cargo test --manifest-path lemmafreq/Cargo.toml
 PYTHON=.venv/bin/python make help
 ```

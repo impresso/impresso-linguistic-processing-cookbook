@@ -31,19 +31,22 @@ endif
 # Now we can use the logging function to show the current logging level
   $(call log.info, LOGGING_LEVEL)
 
+# v3 exports UPLOAD_RECOVERY_DIR before setup.mk supplies this default.
+BUILD_DIR ?= build.d
+
 # Set shared make options before loading processing rules.
 include cookbook/make_settings.mk
 
 .DEFAULT_GOAL := help
 
 # TARGET: update-requirements
-#: Update requirements.txt from the current Pipfile.lock
-update-requirements: update-pip-requirements-file
+#: Update requirements.txt from pyproject.toml and uv.lock
+update-requirements: setup-pip-requirements
 
 .PHONY: update-requirements
 
 help-setup::
-	@echo "  make update-requirements # Compatibility alias for update-pip-requirements-file"
+	@echo "  make update-requirements # Refresh uv.lock and export requirements.txt"
 
 ###
 # INCLUDES AND CONFIGURATION FILES

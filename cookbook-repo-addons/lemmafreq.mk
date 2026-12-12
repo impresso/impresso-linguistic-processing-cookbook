@@ -11,8 +11,8 @@
 # linguistic-processing JSONL files below the newspaper prefix and writes one
 # newspaper-level lemma frequency file for that language. Make does not track
 # individual S3 newspaper-year inputs as prerequisites here. If one year-level
-# input file is replaced on S3, delete the corresponding newspaper-level
-# lemmafreq output and WIP marker, then rerun the language target; the whole
+# input file is replaced on S3, drain workers and reconcile any lock before
+# deleting the newspaper-level output and rerunning the target. The whole
 # newspaper/language aggregate is recomputed.
 
 PYTHON ?= python3
@@ -131,173 +131,49 @@ setup-lemmafreq: check-rust-toolchain $(LEMMAFREQ_BIN)
 lemmafreq-setup: setup-lemmafreq
 
 
+# One renewable lock covers the newspaper/language result and its log.
+# Keep acquisition, processing, publication and release in the same shell.
+define compute_lemma_frequency
+@output="$(call lemmafreq_json_path,$(1),$(2))" ; \
+log="$(call lemmafreq_log_path,$(1),$(2))" ; \
+target="$(call lemmafreq_s3_json_path,$(1),$(2))" ; \
+mkdir -p "$$(dirname "$$output")" || exit 1 ; \
+export IMPRESSO_WIP_ID ; \
+IMPRESSO_WIP_ID=$$($(PYTHON) -m impresso_cookbook.manage_s3_wip acquire \
+    --watch-pid $$$$ --s3-target "$$target" --wip-max-age $(LEMMAFREQ_WIP_MAX_AGE) \
+    --files "$$output" "$$log") \
+    || { status=$$?; case $$status in 2|3) exit 0 ;; *) exit $$status ;; esac; } ; \
+status=0 ; \
+$(PYTHON) lib/s3_lemmafreq.py compute \
+    --s3-prefix s3://$(PATH_LINGPROC_BASE)/$(1) \
+    --binary $(LEMMAFREQ_BIN) --language $(2) \
+    --pos-tags $(LEMMAFREQ_POS_TAGS) --min-length $(LEMMAFREQ_MIN_LENGTH) \
+    --run-id $(RUN_ID_LINGPROC) --newspaper $(1) \
+    -o "$$output" --log-file "$$log" --log-level $(LEMMAFREQ_LOGGING_LEVEL) \
+&& $(PYTHON) -m impresso_cookbook.local_to_s3 \
+    --keep-timestamp-only --set-timestamp --ts-key __file__ \
+    "$$output" "$$target" "$$log" "$(call lemmafreq_s3_log_path,$(1),$(2))" \
+|| status=$$? ; \
+release=0 ; \
+$(PYTHON) -m impresso_cookbook.manage_s3_wip release --s3-target "$$target" || release=$$? ; \
+if [ "$$status" -ne 0 ]; then exit "$$status"; fi ; exit "$$release"
+endef
+
 # PATTERN-RULE: compute-lemma-frequencies-%-de
-#: Compute German lemma frequency distribution for a specific newspaper
+#: Compute one newspaper's lemma frequencies for the selected language
 compute-lemma-frequencies-%-de: $(LEMMAFREQ_BIN)
-	@mkdir -p $(LOCAL_LEMMA_FREQS_BASE_PATH)/de
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 --wip --wip-max-age $(LEMMAFREQ_WIP_MAX_AGE) --create-wip $(LOCAL_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(LOCAL_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		$(PYTHON) lib/s3_lemmafreq.py compute \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		--binary $(LEMMAFREQ_BIN) \
-		--language de \
-		--pos-tags $(LEMMAFREQ_POS_TAGS) \
-		--min-length $(LEMMAFREQ_MIN_LENGTH) \
-		--run-id $(RUN_ID_LINGPROC) \
-		--newspaper $* \
-		-o $(LOCAL_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		--log-file $(LOCAL_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz \
-		--log-level $(LEMMAFREQ_LOGGING_LEVEL) && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/de/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz; \
-	fi
-
-
-# PATTERN-RULE: compute-lemma-frequencies-%-fr
-#: Compute French lemma frequency distribution for a specific newspaper
+	$(call compute_lemma_frequency,$*,de)
 compute-lemma-frequencies-%-fr: $(LEMMAFREQ_BIN)
-	@mkdir -p $(LOCAL_LEMMA_FREQS_BASE_PATH)/fr
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 --wip --wip-max-age $(LEMMAFREQ_WIP_MAX_AGE) --create-wip $(LOCAL_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(LOCAL_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		$(PYTHON) lib/s3_lemmafreq.py compute \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		--binary $(LEMMAFREQ_BIN) \
-		--language fr \
-		--pos-tags $(LEMMAFREQ_POS_TAGS) \
-		--min-length $(LEMMAFREQ_MIN_LENGTH) \
-		--run-id $(RUN_ID_LINGPROC) \
-		--newspaper $* \
-		-o $(LOCAL_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		--log-file $(LOCAL_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz \
-		--log-level $(LEMMAFREQ_LOGGING_LEVEL) && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/fr/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz; \
-	fi
-
-
-# PATTERN-RULE: compute-lemma-frequencies-%-en
-#: Compute English lemma frequency distribution for a specific newspaper
+	$(call compute_lemma_frequency,$*,fr)
 compute-lemma-frequencies-%-en: $(LEMMAFREQ_BIN)
-	@mkdir -p $(LOCAL_LEMMA_FREQS_BASE_PATH)/en
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 --wip --wip-max-age $(LEMMAFREQ_WIP_MAX_AGE) --create-wip $(LOCAL_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(LOCAL_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		$(PYTHON) lib/s3_lemmafreq.py compute \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		--binary $(LEMMAFREQ_BIN) \
-		--language en \
-		--pos-tags $(LEMMAFREQ_POS_TAGS) \
-		--min-length $(LEMMAFREQ_MIN_LENGTH) \
-		--run-id $(RUN_ID_LINGPROC) \
-		--newspaper $* \
-		-o $(LOCAL_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		--log-file $(LOCAL_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz \
-		--log-level $(LEMMAFREQ_LOGGING_LEVEL) && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/en/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz; \
-	fi
-
-
-# PATTERN-RULE: compute-lemma-frequencies-%-lb
-#: Compute Luxembourgish lemma frequency distribution for a specific newspaper
+	$(call compute_lemma_frequency,$*,en)
 compute-lemma-frequencies-%-lb: $(LEMMAFREQ_BIN)
-	@mkdir -p $(LOCAL_LEMMA_FREQS_BASE_PATH)/lb
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(S3_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 --wip --wip-max-age $(LEMMAFREQ_WIP_MAX_AGE) --create-wip $(LOCAL_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(LOCAL_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz ; status=$$?; \
-	set -e; \
-	if [ $$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2"; \
-	elif [ $$status -ne 0 ]; then \
-		exit $$status; \
-	else \
-		$(PYTHON) lib/s3_lemmafreq.py compute \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$* \
-		--binary $(LEMMAFREQ_BIN) \
-		--language lb \
-		--pos-tags $(LEMMAFREQ_POS_TAGS) \
-		--min-length $(LEMMAFREQ_MIN_LENGTH) \
-		--run-id $(RUN_ID_LINGPROC) \
-		--newspaper $* \
-		-o $(LOCAL_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		--log-file $(LOCAL_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz \
-		--log-level $(LEMMAFREQ_LOGGING_LEVEL) && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 $(S3_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2 \
-		$(LOCAL_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz $(S3_LEMMA_FREQS_BASE_PATH)/lb/$*.$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.log.gz; \
-	fi
+	$(call compute_lemma_frequency,$*,lb)
 
-
-# Explicitly generate per-newspaper targets so newspaper ids containing provider
-# prefixes, such as BNF/legaulois, are matched as full target names.
-# Each generated target computes one newspaper/language aggregate. The recipe
-# intentionally checks only the final newspaper-level S3 output and WIP marker;
-# it does not inspect timestamps of individual year-level lingproc input files.
+# Explicit rules also match newspaper IDs that contain a provider slash.
 define compute_lemma_frequency_rule
 compute-lemma-frequencies-$(1)-$(2): $(LEMMAFREQ_BIN)
-	@mkdir -p $(dir $(call lemmafreq_json_path,$(1),$(2)))
-	@set +e; \
-	$(PYTHON) -m impresso_cookbook.local_to_s3 --exit-2-if-exists --s3-file-exists $(call lemmafreq_s3_json_path,$(1),$(2)) --wip --wip-max-age $(LEMMAFREQ_WIP_MAX_AGE) --create-wip $(call lemmafreq_json_path,$(1),$(2)) $(call lemmafreq_s3_json_path,$(1),$(2)) $(call lemmafreq_log_path,$(1),$(2)) $(call lemmafreq_s3_log_path,$(1),$(2)) ; status=$$$$?; \
-	set -e; \
-	if [ $$$$status -eq 2 ]; then \
-		echo "File already exists or WIP in progress, skipping processing for $(1).$(LEMMAFREQ_SELECTION_LABEL).lemmafreq.json.bz2"; \
-	elif [ $$$$status -ne 0 ]; then \
-		exit $$$$status; \
-	else \
-		$(PYTHON) lib/s3_lemmafreq.py compute \
-		--s3-prefix s3://$(PATH_LINGPROC_BASE)/$(1) \
-		--binary $(LEMMAFREQ_BIN) \
-		--language $(2) \
-		--pos-tags $(LEMMAFREQ_POS_TAGS) \
-		--min-length $(LEMMAFREQ_MIN_LENGTH) \
-		--run-id $(RUN_ID_LINGPROC) \
-		--newspaper $(1) \
-		-o $(call lemmafreq_json_path,$(1),$(2)) \
-		--log-file $(call lemmafreq_log_path,$(1),$(2)) \
-		--log-level $(LEMMAFREQ_LOGGING_LEVEL) && \
-		$(PYTHON) -m impresso_cookbook.local_to_s3 \
-		--keep-timestamp-only \
-		--set-timestamp \
-		--ts-key __file__ \
-		--remove-wip \
-		$(call lemmafreq_json_path,$(1),$(2)) $(call lemmafreq_s3_json_path,$(1),$(2)) \
-		$(call lemmafreq_log_path,$(1),$(2)) $(call lemmafreq_s3_log_path,$(1),$(2)); \
-	fi
+	$$(call compute_lemma_frequency,$(1),$(2))
 endef
 
 $(foreach newspaper,$(ALL_NEWSPAPERS),$(foreach language,de fr en lb,$(eval $(call compute_lemma_frequency_rule,$(newspaper),$(language)))))
