@@ -245,6 +245,12 @@ compute-lemma-frequencies: compute-lemma-frequencies-de
 
 
 help-aggregation::
+	@echo ""
+	@echo "LEMMA FREQUENCIES:"
+	@echo "  Selection: $(LEMMAFREQ_SELECTION_LABEL)  Lock timeout: $(LEMMAFREQ_WIP_MAX_AGE) hours since renewal"
+	@echo "  $(words $(ALL_NEWSPAPERS)) newspapers from build.d/newspapers.txt (or ALL_NEWSPAPERS)"
+	@echo "  Include provider-qualified IDs in the list before starting Make."
+	@echo "  make compute-lemma-frequencies-<paper>-<lang> # One newspaper, e.g. BL/AATA-en"
 	@echo "  make setup-lemmafreq                    # Build the Rust lemma frequency binary"
 	@echo "  make check-rust-toolchain               # Check Rust compiler and Cargo availability"
 	@echo "  make compute-lemma-frequencies-de       # Compute German lemma frequencies"
@@ -252,7 +258,7 @@ help-aggregation::
 	@echo "  make compute-lemma-frequencies-en       # Compute English lemma frequencies"
 	@echo "  make compute-lemma-frequencies-lb       # Compute Luxembourgish lemma frequencies"
 	@echo "  make compute-all-lemma-frequencies      # Compute lemma frequencies for all supported languages"
-	@echo "  make aggregate-lemma-frequencies-de     # Merge German newspaper lemma frequencies"
+	@echo "  make aggregate-lemma-frequencies-<lang> # Merge de, fr, en or lb after compute jobs finish"
 	@echo "  make aggregate-lemma-frequencies        # Merge lemma frequencies for all supported languages"
 
 

@@ -33,10 +33,32 @@ make help
 make help-processing
 make help-sync
 make help-setup
+make help-aws
+make help-aggregation
 ```
 
 Topic names are verbs or workflow domains, not individual target names. This
 keeps the index compact as a cookbook gains more components.
+
+## Linguistic processing help
+
+Run `make help-setup` for the locked uv installation and `make help-aws`
+for repo-local AWS settings. Before starting a worker, inspect its targets
+and effective values with the same config and newspaper as the intended run.
+
+```sh
+make help-path-variables help-processing help-sync CFG=config.local.sample.mk NEWSPAPER=BNL/actionfem
+```
+
+The [project help fragment](cookbook-repo-addons/help_lingproc.mk) adapts
+three topics for the pinned cookbook v3.0.0. The shared setup and AWS
+instructions assume Pipenv and include a topic-inference check. The generic
+processing flags include a dry-run switch that the lingproc uploader ignores.
+When these topics are requested, `include_with_project_help` redirects the
+affected double-colon help blocks while retaining the shared recipes and
+variables. Other invocations include the fragments normally. Recheck this
+adapter when updating the cookbook and retire it when the shared topics
+support this installation directly.
 
 ## Composable Topic Help
 

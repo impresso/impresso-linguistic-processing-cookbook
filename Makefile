@@ -45,20 +45,21 @@ update-requirements: setup-pip-requirements
 
 .PHONY: update-requirements
 
-help-setup::
-	@echo "  make update-requirements # Refresh uv.lock and export requirements.txt"
-
 ###
 # INCLUDES AND CONFIGURATION FILES
 #------------------------------------------------------------------------------
 
 # Load general setup
 include cookbook/setup.mk
-include cookbook/setup_python.mk
-
-# Load setup rules for linguistic processing
-include cookbook/setup_lingproc.mk
-include cookbook/aws.mk
+include cookbook-repo-addons/help_lingproc.mk
+$(call include_with_project_help,cookbook/setup_python.mk,help-setup)
+$(call include_with_project_help,cookbook/setup_lingproc.mk,help-setup)
+# aws.mk normally includes setup_aws.mk itself. Load it first only when
+# replacing its legacy setup help (the fragment has an include guard).
+ifneq ($(filter help-setup,$(MAKECMDGOALS)),)
+$(call include_with_project_help,cookbook/setup_aws.mk,help-setup)
+endif
+$(call include_with_project_help,cookbook/aws.mk,help-aws)
 
 # Load newspaper list configuration and processing rules
 include cookbook/newspaper_list.mk
@@ -109,7 +110,7 @@ include cookbook/clean.mk
 # PROCESSING TARGETS
 #------------------------------------------------------------------------------
 # General processing options
-include cookbook/processing.mk
+$(call include_with_project_help,cookbook/processing.mk,help-processing)
 
 # Include main linguistic processing rules
 include cookbook/processing_lingproc.mk

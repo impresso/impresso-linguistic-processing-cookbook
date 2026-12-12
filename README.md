@@ -19,94 +19,110 @@ und unknown licencing status. We set the version and name in the model's meta da
 
 ## Prerequisites
 
-The build process has been tested on modern Linux and macOS systems and requires
-Python 3.11. Under Ubuntu/Debian, make sure to have the following packages installed:
+Use GNU Make 4.2+, Git LFS, [uv](https://docs.astral.sh/uv/), GNU coreutils
+and GNU parallel. The project uses Python 3.11. Rust and Cargo build the
+lemma counter and are checked by `make setup`.
+
+On macOS, install the tools with Homebrew. Use `gmake` or `remake` wherever
+the examples say `make`. The PATH entry makes GNU `shuf` available.
 
 ```sh
-# install linux tools and python3.11 according on Debian/Ubuntu
-sudo bash cookbook/install_apt.sh
-
-# on macos with brew
-sudo bash cookbook/install_brew.sh
+brew install git git-lfs make coreutils parallel rust uv
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
 ```
 
-On macOS, use GNU Make via `remake` or `gmake` when running Make targets. The
-examples in this README are still written with the command name `make`, which is
-the command name used in the Makefiles and documentation.
-
-Install [uv](https://docs.astral.sh/uv/) (on macOS, `brew install uv`).
-To create a new checkout, run the following. The recursive clone supplies the
-editable Python package in `cookbook/lib` at the same revision as the Make rules.
+On Debian or Ubuntu, install uv and the following system packages.
 
 ```sh
+sudo apt install git git-lfs make coreutils parallel rustc cargo build-essential
+```
+
+## Install and verify
+
+Enable Git LFS before cloning. It supplies the Luxembourgish model weights
+and compressed test inputs. The recursive clone also checks out the pinned
+Make rules and their editable Python package in `cookbook/lib`.
+
+```sh
+git lfs install
 git clone --recursive https://github.com/impresso/impresso-linguistic-processing-cookbook.git
 cd impresso-linguistic-processing-cookbook
 uv sync --locked
 source .venv/bin/activate
+uv pip check
+make check-python-env check-rust-toolchain
+make help-setup
 ```
 
-For an existing checkout, run `git submodule update --init --recursive` after
-pulling the parent revision, then `uv sync --locked`. Activate the environment
-as above for the plain `python` and AWS CLI examples. Make detects `.venv`.
-The lock includes the spaCy model wheels. The Luxembourgish model lives in
-`models/lb_model/model-best`. Use `uv sync --locked --no-dev` to omit notebooks,
-pytest and the AWS CLI if those tools are provided separately or unnecessary.
+For an existing checkout, run `git submodule update --init --recursive` and
+`git lfs pull` after pulling the parent revision, then `uv sync --locked`.
+Make detects `.venv`. Activate it for plain `python` and AWS CLI commands.
 
-Edit `pyproject.toml` for dependency changes, then run `make update-requirements`
-and `uv sync --locked`. Commit `uv.lock` and the generated `requirements.txt`
-together. The shared setup help also mentions Pipenv for other projects.
-This project uses uv throughout. For spaCy use `make check-spacy-pipelines`.
-The shared `check-python-installation` target refers to a topic inference
-script that is absent from this repository.
-
-For S3-based file processing, the following environment variables need to be set:
+The default sync includes four spaCy model wheels, notebooks, pytest and
+the AWS CLI. Use `uv sync --locked --no-dev` for the processing dependencies
+alone. The shared setup check may print a Pipenv availability notice.
+You can ignore it here. The Luxembourgish model loads from `models/lb_model/model-best`.
+`make check-spacy-pipelines` uses spaCy's online compatibility check.
+For an offline check after installation, load all five models locally.
 
 ```sh
-SE_ACCESS_KEY=
-SE_SECRET_KEY=
-SE_HOST_URL=
+.venv/bin/python - <<'PYTHON'
+import spacy
+for model in ("de_core_news_md", "en_core_web_md", "es_core_news_md",
+              "fr_core_news_md", "models/lb_model/model-best"):
+    print(model, spacy.load(model)("Test.")[0].tag_)
+PYTHON
 ```
 
-If your global environment does not contain these variables, you can set them in a local
-`.env` file. The `python-dotenv` package is used to read these variables.
-
-```sh
-cp env.sample .env
-edit .env
-```
+After editing `pyproject.toml`, run `make update-requirements` and
+`uv sync --locked`. Commit `uv.lock` and the generated `requirements.txt`
+together. The shared `setup-venv-uv` and `sync-venv-uv` targets use the
+runtime export. The latter can remove development packages.
 
 # Running the pipeline
 
 ## Local configuration
 
-Adapt the local paths for the input and output directories in the
-`config.local.mk` (see `config.local.sample.mk` for default settings.)
+From the repository root, create only the local files that are missing.
+Set `SE_ACCESS_KEY`, `SE_SECRET_KEY` and `SE_HOST_URL` in `.env`. The Make
+credential check sources this file. Keep it private and out of Git.
 
 ```sh
-cp config.local.sample.mk config.local.mk
-edit config.local.mk
+cp -n env.sample .env
+cp -n config.local.sample.mk config.local.mk
+bbedit .env config.local.mk
+make check-s3-credentials
+make help-path-variables
+make help-processing
 ```
 
-You can also keep multiple run-specific configuration files and select one with
-`CFG`:
+Use your preferred editor if BBEdit is unavailable. The sample selects
+`BNL/actionfem`, uses language codes from the rebuilt records and writes to
+the sandbox. **Sandbox runs upload real data.** Without a local config the
+shared output bucket defaults to `142-processed-data-final`. Check the
+effective paths before starting any worker. For the optional AWS CLI
+utilities, run `make aws-setup` to create the repo-local AWS files from
+`.env`. The Python workers read the S3 settings directly.
+
+`CFG` selects another config in place of `config.local.mk`. For example,
+inspect the production paths without starting a worker.
 
 ```sh
-make help CFG=configs/config-lingproc-pos-spacy_v3.6.0-multilingual_v1-0-3.mk
+make help-path-variables CFG=configs/config-lingproc-pos-spacy_v3.6.0-multilingual_v1-0-3.mk NEWSPAPER=BNF/bocfo
 ```
 
 ## Available Make targets
 
-The build process is controlled by the `Makefile`. Main targets include:
-
 ```sh
-make help                    # show available targets
-make setup                   # check tools, configuration and installed models
-make newspaper               # process the configured newspaper
-make all                     # resync input/output, then process one newspaper
-make collection              # process all newspapers
-make clean                   # clean build artifacts
-make clean-build             # remove all generated files
+make help                    # list help topics
+make setup                   # check tools and models online, create local directories
+make newspaper               # sync and process the configured newspaper
+make all                     # clear sync state, resync and process one newspaper
+make collection              # process the newspaper list with GNU parallel
 ```
+
+Both `make clean` and `make clean-build` delete the entire local `BUILD_DIR`,
+including logs, retained data and any recovery copies stored there.
 
 ### Input discovery and skipped work
 
@@ -115,7 +131,12 @@ then start processing in a separate Make invocation. Sync operations refresh
 their selected S3 scopes on every synchronization, even when a `.last_synced`
 marker exists. Unchanged per-file and per-directory stamp timestamps are
 preserved. Each refresh makes an S3 listing and metadata requests for matching
-objects. Each module retains its existing filters and dangling-stamp policy.
+objects.
+
+`sync-rebuilt` and `sync-lingproc` select `.jsonl.bz2` files for stamping.
+`sync-langident` selects both `.jsonl.bz2` and `.json`. The recipes write
+`.log.gz` files for diagnostics. These logs are outside the stamp filters
+and Make does not use them as processing prerequisites.
 
 `make processing-target` uses the input stamps already present locally. It
 reports the newspaper, selected years, input count, expected output count, and
@@ -123,6 +144,11 @@ number of local output files present. An empty input selection fails with the
 local pattern and S3 prefix to check. Set `LINGPROC_ALLOW_EMPTY_INPUT=1` only
 when an empty selection is intentional. Local output presence does not verify
 that the corresponding S3 object still exists.
+
+With `LINGPROC_LANGIDENT_NEEDED=1`, processing also requires ensemble
+language-ID stamps. Run `make sync-langident-final` separately for each
+selected newspaper before processing. The shared `sync-input` rule refreshes
+rebuilt and lingproc stamps only.
 
 For manual synchronization, run these commands separately, using the same
 `CFG`, `NEWSPAPER`, and any `NEWSPAPER_YEARS` selection:
@@ -187,7 +213,7 @@ For newspaper processing, several options are available:
 make all NEWSPAPER=BL/WTCH
 
 # Use a run-specific config file
-make all CFG=configs/config-lingproc-pos-spacy_v3.6.0-multilingual_v1-0-3.mk
+make all CFG=configs/config-lingproc-pos-spacy_v3.6.0-multilingual_v1-0-3.mk NEWSPAPER=BL/WTCH
 
 # Control parallelism within one newspaper
 make all NEWSPAPER=BL/WTCH NEWSPAPER_JOBS=8 MAX_LOAD=8
@@ -370,11 +396,6 @@ before taking action. See the [v3 recovery procedure](cookbook/README.md#rolling
 On transfer failure check `$(BUILD_DIR)/recovery` for saved files. If only the
 log failed, retry just the log.
 
-Stamp sync now checks retained local files against S3. A legacy empty
-`.log.gz` created with smart-open 6.4 may be treated as a payload and cause
-a conflict. Inspect the local and remote files before moving anything.
-A fresh `BUILD_DIR` allows a separate sync without disturbing the original.
-
 # Processing Workflow Overview
 
 This overview explains the impresso linguistic preprocessing pipeline, focusing on efficient data processing, distributed scalability, and minimizing interference between machines.
@@ -387,7 +408,10 @@ All input and output data reside on S3, allowing multiple machines to access sha
 
 ### Local Stamp Files
 
-Local **stamp files** mirror S3 metadata, enabling machines to independently track and manage processing tasks without downloading full datasets. This prevents interference between machines, as builds are verified against S3 before processing starts, ensuring no overwrites or duplicate results.
+Local **stamp files** mirror S3 metadata so Make can track dependencies
+without downloading full datasets. Sync checks retained data files matching
+the [stamp filters](#input-discovery-and-skipped-work) against S3 and stops
+on conflicts. Workers coordinate through S3 WIP locks.
 
 ### Makefile and Build Dependencies
 

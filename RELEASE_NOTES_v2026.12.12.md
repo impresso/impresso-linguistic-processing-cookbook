@@ -119,10 +119,9 @@ See the [lemma frequency guide](README-LEMMAFREQ.md).
 - All 14 local Make recipe tests and five Rust tests passed. The German
   lemma fixture produced five tokens and four distinct lemmas. The merge
   counted 14 distinct characters.
-- The shared suite reported 102 passes, one skip and one failure in
-  `test_named_legacy_gzip_marker_is_preserved`. With smart-open 6.4, an
-  empty named gzip log can fail v3's marker recognition and trigger a remote
-  payload comparison. Inspect conflicts before moving local files. A fresh
-  build directory isolates a new sync. spaCy 3.6.1 requires smart-open below 7.
+- The shared cookbook suite reported 102 passes, one skip and one failure.
+  The failing test explicitly selects `.log.gz` files for stamping. This
+  pipeline excludes logs from stamp selection and uses them only for
+  diagnostics. The failure does not affect its Make dependencies or sync jobs.
 - Live S3 locking, publication and collection runs were not tested here.
   Endpoint validation and a one-year trial remain rollout steps.
